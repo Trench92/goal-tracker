@@ -1,0 +1,4 @@
+# Exported backups hold personal data: never commit them
+goal-tracker-backup-*.json
+.DS_Store
+node_modules/

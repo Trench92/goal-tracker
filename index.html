@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#eef0f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0e12" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Goals">
+<title>Goal Tracker</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* The interface is ink on paper. Colour is used only for status, so it always means something. */
+:root {
+  --bg: #eef0f3; --card: #ffffff; --sunk: #f3f5f7; --ink: #11151b; --muted: #59616c; --line: #e0e4e9; --control: #858d98; --track: #dfe3e9;
+  --good: #0b7a3b; --ahead: #1f66d6; --pace: #59616c; --behind: #c2410c; --danger: #b42318;
+  --shadow: 0 1px 2px rgb(17 21 27 / .05), 0 6px 20px rgb(17 21 27 / .05);
+  --round: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c0e12; --card: #171a20; --sunk: #1f232b; --ink: #f1f3f6; --muted: #a0a8b4; --line: #282d36; --control: #6f7885; --track: #313743;
+    --good: #4ccb7f; --ahead: #6ea8ff; --pace: #a0a8b4; --behind: #ff9257; --danger: #ff8f85; --shadow: none;
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; }
+main { max-width: 600px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top)) 16px calc(86px + env(safe-area-inset-bottom)); }
+h1 { font: 800 2rem/1.1 var(--round); letter-spacing: -.02em; margin: 0; }
+h2 { font: 700 1.1rem/1.3 var(--round); margin: 0; overflow-wrap: anywhere; min-width: 0; }
+h3 { font-size: .9rem; color: var(--muted); margin: 26px 4px 8px; }
+p { margin: 0; overflow-wrap: anywhere; }
+.muted, small { color: var(--muted); font-size: .875rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.split { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.card { background: var(--card); border-radius: 20px; padding: 16px; margin-top: 12px; box-shadow: var(--shadow); }
+.top { min-height: 58px; padding: 0 4px; }
+
+button { font: 650 1rem/1.2 var(--round); color: var(--ink); background: var(--sunk); border: 0; border-radius: 14px; min-height: 48px; min-width: 48px; padding: 8px 18px; cursor: pointer; transition: transform .12s, background .15s; touch-action: manipulation; }
+button:active { transform: scale(.97); }
+button.primary { background: var(--ink); color: var(--card); }
+button.danger { color: var(--danger); }
+button.plain { background: none; padding: 8px 12px; }
+button:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+:focus-visible { outline: 3px solid var(--ahead); outline-offset: 2px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.buttons button { flex: 1 1 auto; }
+.wide { width: 100%; margin-top: 12px; }
+
+.done { --s: var(--good); } .ahead { --s: var(--ahead); } .on-pace { --s: var(--pace); } .behind { --s: var(--behind); } .not-started { --s: var(--control); }
+.status { flex: none; font: 650 .85rem/1 var(--round); padding: 7px 10px; border-radius: 99px; background: color-mix(in srgb, var(--s) 13%, var(--card)); }
+.status svg { width: 11px; height: 11px; margin-right: 5px; color: var(--s); vertical-align: -1px; }
+
+/* The pace track: the bar is what you have done, the notch is where you should be today. */
+.track { position: relative; height: 10px; margin: 14px 0 9px; }
+.track .rail { position: absolute; inset: 0; border-radius: 5px; background: var(--track); overflow: hidden; }
+.track .fill { height: 100%; background: var(--s); border-radius: 5px; }
+.track .notch { position: absolute; top: -4px; bottom: -4px; width: 7px; margin-left: -3.5px; border-radius: 4px; background: var(--ink); border: 2px solid var(--card); }
+.key { display: inline-block; width: 3px; height: 13px; border-radius: 2px; background: var(--ink); margin-right: 6px; vertical-align: -2px; }
+.segments { display: flex; gap: 4px; margin: 14px 0 9px; }
+.segments i { flex: 1; height: 10px; border-radius: 5px; background: var(--track); }
+.segments .on { background: var(--s); }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin: 12px 0 8px; }
+.cell { display: grid; place-items: center; height: 28px; border-radius: 9px; font: 650 .8rem/1 var(--round); font-style: normal; color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--track); }
+.cell.yes { background: var(--ink); color: var(--card); box-shadow: none; }
+.cell.no { background: var(--track); box-shadow: none; text-decoration: line-through; }
+.cell.off { box-shadow: none; opacity: .55; }
+.cell.now { outline: 2px solid var(--ink); outline-offset: 1.5px; }
+
+/* Today */
+.trial { display: flex; align-items: center; gap: 10px; margin: 10px 4px 0; }
+.trial div { flex: 1; display: flex; gap: 3px; }
+.trial i { flex: 1; height: 4px; border-radius: 2px; background: var(--track); }
+.trial .on { background: var(--ink); }
+.days { display: grid; grid-template-columns: repeat(8, minmax(44px, 1fr)); overflow-x: auto; scrollbar-width: none; margin: 12px -3px 0; }
+.days button { min-width: 44px; min-height: 62px; padding: 6px 0; background: none; font-size: 1.05rem; border-radius: 14px; }
+.days button span { display: block; font-size: .72rem; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+.days em { display: flex; justify-content: center; gap: 3px; height: 6px; margin-top: 5px; }
+.days em i { width: 6px; height: 6px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--control); }
+.days em .on { background: currentColor; box-shadow: none; }
+.days [aria-pressed=true] { background: var(--ink); color: var(--card); }
+.days [aria-pressed=true] span { color: inherit; }
+.entry { display: flex; gap: 8px; margin-top: 12px; }
+.field { flex: 1; min-width: 0; display: flex; align-items: center; background: var(--sunk); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--control); padding-right: 14px; }
+.field:focus-within { box-shadow: inset 0 0 0 2px var(--ink); }
+.field input, .field input:focus { flex: 1; width: 100%; min-width: 0; min-height: 50px; border: 0; background: none; box-shadow: none; font: 700 1.35rem/1 var(--round); outline: 0; padding-right: 6px; }
+.field input::placeholder { font-weight: 500; font-size: 1rem; color: var(--muted); }
+.logged { min-height: 48px; margin-top: 6px; }
+.logged p, .undo p { display: flex; align-items: center; min-width: 0; }
+.logged strong { font: 700 1.15rem/1.2 var(--round); }
+.tick { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--ink); color: var(--card); margin-right: 10px; }
+.tick svg { width: 13px; height: 13px; }
+.choice2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.choice2 button { min-height: 50px; box-shadow: inset 0 0 0 1px var(--control); }
+.choice2 [aria-pressed=true] { background: var(--ink); color: var(--card); box-shadow: none; }
+.next { display: flex; align-items: center; width: 100%; min-height: 56px; margin-top: 12px; text-align: left; box-shadow: inset 0 0 0 1px var(--control); padding: 8px 14px; }
+.next span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.next small { display: block; font-weight: 500; margin-top: 2px; }
+.circle { width: 26px; height: 26px; flex: none; border: 2px solid var(--control); border-radius: 50%; margin-right: 12px; }
+.undo { margin-top: 6px; }
+.undo button { min-height: 44px; }
+.msg { margin-top: 8px; }
+.bad { color: var(--danger); font-size: .875rem; font-weight: 600; }
+
+/* Progress */
+.hero { font: 800 2.5rem/1 var(--round); letter-spacing: -.03em; margin: 12px 0 0; }
+.hero span { font-size: 1rem; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.stats { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; margin: 14px 0 0; }
+.stats dt { color: var(--muted); font-size: .8rem; }
+.stats dd { margin: 2px 0 0; font: 700 1rem/1.2 var(--round); }
+svg.chart { display: block; width: 100%; height: auto; margin-top: 16px; }
+svg text { fill: var(--muted); font-size: 12px; }
+.actual { stroke: var(--s); stroke-width: 2.5; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.expected { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+.dot { fill: var(--s); stroke: var(--card); stroke-width: 2; }
+.grid { stroke: var(--line); } .now-line { stroke: var(--ink); stroke-width: 1; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .8rem; color: var(--muted); margin-top: 10px; }
+.legend svg { width: 22px; height: 10px; vertical-align: middle; margin-right: 6px; }
+.legend .cell { display: inline-block; width: 14px; height: 14px; border-radius: 5px; vertical-align: -2px; margin-right: 6px; }
+.weeks { list-style: none; margin: 16px 0 0; padding: 0; font-size: .85rem; }
+.weeks li { display: grid; grid-template-columns: 82px 1fr 44px; gap: 8px; align-items: center; padding: 3px 0; }
+.weeks .week { margin: 0; gap: 4px; }
+.weeks .cell { height: 22px; border-radius: 7px; }
+.weeks .head .cell { height: 16px; box-shadow: none; }
+.weeks li > :last-child { text-align: right; white-space: nowrap; }
+.weeks li.this { font-weight: 700; }
+.steps { list-style: none; margin: 16px 0 0; padding: 0; }
+.steps li { position: relative; display: flex; padding-bottom: 18px; }
+.steps li:last-child { padding-bottom: 0; }
+.steps li:not(:last-child)::before { content: ""; position: absolute; left: 11px; top: 26px; bottom: 2px; width: 2px; background: var(--track); }
+.steps .tick { margin-right: 10px; } .steps .circle { width: 24px; height: 24px; margin-right: 10px; }
+.steps div { min-width: 0; overflow-wrap: anywhere; }
+.steps small { display: block; }
+
+/* Settings and form */
+.rows { padding: 4px 16px; }
+.rows > * { border-radius: 0; border-bottom: 1px solid var(--line); }
+.rows > :last-child { border-bottom: 0; }
+.rowbtn { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; text-align: left; background: none; padding: 12px 0; min-height: 64px; }
+.rowbtn span, .arch > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.rowbtn small { display: block; font-weight: 400; font-family: system-ui, sans-serif; margin-top: 2px; }
+.rowbtn > svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.arch { padding: 14px 0; } .arch strong { font-family: var(--round); } .arch small { display: block; margin-top: 2px; }
+.arch .buttons { margin-top: 8px; }
+.notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.notice button { flex: none; }
+.error { box-shadow: inset 0 0 0 2px var(--danger); }
+.error ul { margin: 6px 0 0; padding-left: 20px; }
+label, .label { display: block; font: 650 .95rem/1.3 var(--round); }
+input:where(:not([type=radio])) { font: inherit; font-weight: 500; display: block; width: 100%; min-width: 0; min-height: 52px; padding: 10px 14px; border: 0; border-radius: 14px; background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--control); appearance: none; -webkit-appearance: none; }
+label input:where(:not([type=radio])) { margin-top: 6px; }
+label input:where(:not([type=radio])):focus { outline: 0; box-shadow: inset 0 0 0 2px var(--ink); }
+[aria-invalid=true]:not(fieldset) { box-shadow: inset 0 0 0 2px var(--danger) !important; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+legend { padding: 0; }
+.block { margin-top: 22px; }
+.echo { display: block; margin-top: 5px; font: 400 .85rem/1.3 system-ui, sans-serif; color: var(--muted); }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .trio { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.tile { background: var(--card); border-radius: 18px; padding: 14px; cursor: pointer; box-shadow: inset 0 0 0 1px var(--control); }
+.tile svg { display: block; width: 64px; height: 28px; margin-bottom: 10px; }
+.tile small { display: block; font: 400 .85rem/1.35 system-ui, sans-serif; margin-top: 4px; }
+.tile:has(:checked), .seven label:has(:checked) { background: var(--ink); color: var(--card); }
+.tile:has(:checked) small { color: inherit; opacity: .8; }
+.tile:has(:focus-visible), .seven label:has(:focus-visible) { outline: 3px solid var(--ahead); outline-offset: 2px; }
+.tile, .seven label { position: relative; }
+.tile input, .seven input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.seven { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; margin-top: 8px; }
+.seven label { display: grid; place-items: center; min-height: 50px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--control); font-size: 1.1rem; }
+.step { background: var(--card); border-radius: 18px; padding: 14px; margin-top: 10px; box-shadow: var(--shadow); }
+.step .foot { display: flex; gap: 10px; align-items: flex-start; margin-top: 12px; } .step .foot label { flex: 1; min-width: 0; }
+.step .foot button { margin-top: 25px; min-height: 52px; }
+
+/* Fixed furniture */
+nav, .dock { position: fixed; inset: auto 0 0; z-index: 2; background: color-mix(in srgb, var(--card) 88%, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border-top: 1px solid var(--line); padding: 6px 16px calc(6px + env(safe-area-inset-bottom)); }
+nav > div, .dock > div { max-width: 600px; margin: 0 auto; display: flex; gap: 8px; }
+nav button { flex: 1; background: none; padding: 5px 4px; min-height: 52px; font-size: .78rem; color: var(--muted); }
+nav svg { display: block; width: 24px; height: 24px; margin: 0 auto 3px; }
+nav [aria-current] { color: var(--ink); background: var(--sunk); }
+.dock > div { padding: 4px 0; } .dock .primary { flex: 1; min-height: 52px; }
+#toast { position: fixed; left: 50%; bottom: calc(82px + env(safe-area-inset-bottom)); z-index: 3; translate: -50% 12px; opacity: 0; pointer-events: none; background: var(--ink); color: var(--card); font: 650 .95rem/1 var(--round); padding: 13px 18px; border-radius: 99px; transition: opacity .2s, translate .2s; white-space: nowrap; }
+#toast.show { opacity: 1; translate: -50% 0; }
+dialog { border: 0; border-radius: 26px; padding: 22px; width: min(440px, calc(100% - 24px)); max-height: 85vh; overflow: auto; background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .3); margin: auto auto calc(12px + env(safe-area-inset-bottom)); }
+dialog::backdrop { background: rgb(5 8 12 / .5); }
+dialog h2 { font-size: 1.3rem; margin-bottom: 8px; } dialog p { margin-top: 8px; } dialog ul { margin: 8px 0 0; padding-left: 20px; }
+.empty { min-height: 72vh; display: flex; flex-direction: column; justify-content: center; }
+.empty .art { margin-bottom: 34px; } .empty .art .track { height: 16px; margin: 16px 0; } .empty .art .rail, .empty .art .fill { border-radius: 8px; }
+.empty h1 { font-size: 2.4rem; } .empty p { color: var(--muted); margin: 12px 0 26px; font-size: 1.05rem; }
+@media (min-width: 720px) {
+  main { padding-top: 96px; }
+  nav { inset: 0 0 auto; border: 0; border-bottom: 1px solid var(--line); }
+  nav button { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: .95rem; } nav svg { margin: 0; }
+  body:has(.dock) main { padding-top: 32px; } #toast { bottom: 32px; } dialog { margin: auto; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+input[type=number] { appearance: textfield; -moz-appearance: textfield; }
+input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+</style>
+</head>
+<body>
+<main>
+  <div id="error" role="alert"></div>
+  <div id="view"></div>
+</main>
+<div id="toast" role="status"></div>
+<dialog></dialog>
+<nav aria-label="Screens"><div>
+  <button data-action="go" data-to="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></svg>Today</button>
+  <button data-action="go" data-to="progress"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5M4 19h16M8 14l4-4 3 3 5-6"/></svg>Progress</button>
+  <button data-action="go" data-to="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg>Settings</button>
+</div></nav>
+<noscript>This app needs JavaScript.</noscript>
+
+<!-- Pure logic: no DOM access. The unit tests load this block on its own. -->
+<script id="core">
+const Core = (() => {
+  'use strict';
+  const SCHEMA_VERSION = 1, MAX_ACTIVE = 3, MAX_STEPS = 10, BACKFILL_DAYS = 7, TRIAL_DAYS = 14, EXPORT_DAYS = 14;
+  const TYPES = ['total', 'level', 'habit', 'milestone'];
+  const EPS = 1e-9; // absorbs floating-point error, so 0.1 added ten times still counts as 1
+
+  // ---- Dates. Calendar dates are 'YYYY-MM-DD' strings in local time. For arithmetic they become
+  // whole day numbers (Date.UTC is used only as a calendar), so clock changes have no effect.
+  const pad = n => String(n).padStart(2, '0');
+  const localDate = (d = new Date()) => `${String(d.getFullYear()).padStart(4, '0')}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const dayNum = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000; };
+  const fromDayNum = n => new Date(n * 86400000).toISOString().slice(0, 10);
+  const addDays = (s, n) => fromDayNum(dayNum(s) + n);
+  const daysBetween = (a, b) => dayNum(b) - dayNum(a);
+  const isDate = s => typeof s === 'string' && /^[1-9]\d{3}-\d\d-\d\d$/.test(s) && Number.isFinite(dayNum(s)) && fromDayNum(dayNum(s)) === s;
+  const isStamp = s => typeof s === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(s) && !Number.isNaN(Date.parse(s));
+  const weekStart = s => addDays(s, -((dayNum(s) + 3) % 7)); // Monday
+  const fmtDate = s => s.split('-').reverse().join('/');
+  const minDate = (a, b) => a < b ? a : b;
+
+  // ---- Reading state
+  const emptyState = () => ({ schemaVersion: SCHEMA_VERSION, firstGoalDate: null, lastExportAt: null, retainedLogDays: [], goals: [], entries: [] });
+  const activeGoals = state => state.goals.filter(g => !g.archived);
+  const findGoal = (state, id) => { const g = state.goals.find(g => g.id === id); if (!g) throw new Error('That goal no longer exists.'); return g; };
+  const entriesFor = (state, goal) => state.entries.filter(e => e.goalId === goal.id).sort((a, b) => a.date < b.date ? -1 : 1);
+  const entryOn = (state, goalId, date) => state.entries.find(e => e.goalId === goalId && e.date === date);
+
+  // ---- Calculations
+  function elapsed(goal, today) {
+    const total = daysBetween(goal.startDate, goal.endDate) + 1;
+    return Math.min(1, Math.max(0, (daysBetween(goal.startDate, today) + 1) / total));
+  }
+  function currentValue(state, goal) {
+    const list = entriesFor(state, goal);
+    if (goal.type === 'total') return list.reduce((sum, e) => sum + e.value, 0);
+    return list.length ? list[list.length - 1].value : null;
+  }
+  function progress(state, goal) {
+    if (goal.type === 'milestone') return goal.steps.filter(s => s.completedDate).length / goal.steps.length;
+    const value = currentValue(state, goal);
+    if (goal.type === 'total') return value / goal.target;
+    return value === null ? 0 : (value - goal.startValue) / (goal.target - goal.startValue);
+  }
+  function expected(goal, today) { // where a Total or Level goal should be by the end of today
+    const from = goal.type === 'level' ? goal.startValue : 0;
+    return from + (goal.target - from) * elapsed(goal, today);
+  }
+  function habitWeek(state, goal, monday) {
+    const sunday = addDays(monday, 6);
+    const week = entriesFor(state, goal).filter(e => e.date >= monday && e.date <= sunday);
+    return { logged: week.length, done: week.filter(e => e.value === 1).length };
+  }
+  // Once a habit has ended, its final week is the one that is judged.
+  const habitMonday = (goal, today) => weekStart(minDate(today, goal.endDate));
+  function status(state, goal, today) {
+    if (today < goal.startDate) return 'Not started';
+    if (goal.type === 'habit') {
+      const monday = habitMonday(goal, today);
+      const { done } = habitWeek(state, goal, monday);
+      if (done >= goal.daysPerWeek) return 'Done';
+      const last = minDate(addDays(monday, 6), goal.endDate);
+      const left = today > last ? 0 : daysBetween(today, last) + (entryOn(state, goal.id, today) ? 0 : 1);
+      return done + left < goal.daysPerWeek ? 'Behind' : 'On pace';
+    }
+    const p = progress(state, goal);
+    if (p >= 1 - EPS) return 'Done';
+    if (goal.type === 'milestone') {
+      const overdue = goal.steps.some(s => !s.completedDate && s.dueDate && s.dueDate < today);
+      return overdue || today > goal.endDate ? 'Behind' : 'On pace';
+    }
+    const gap = p - elapsed(goal, today);
+    return gap > 0.05 + EPS ? 'Ahead' : gap < -0.05 - EPS ? 'Behind' : 'On pace';
+  }
+
+  // ---- Trial counter: only same-day logging counts, so entries remember the day they were first saved.
+  const logDays = (entries, steps) => [...entries.filter(e => e.date === e.loggedOn).map(e => e.date), ...steps.map(s => s.completedDate).filter(Boolean)];
+  function trialCount(state) {
+    if (!state.firstGoalDate) return 0;
+    const last = addDays(state.firstGoalDate, TRIAL_DAYS - 1);
+    const days = new Set([...state.retainedLogDays, ...logDays(state.entries, state.goals.flatMap(g => g.steps || []))]);
+    return [...days].filter(d => d >= state.firstGoalDate && d <= last).length;
+  }
+  // Deleting a goal or step must not rewrite which days were logged.
+  const retain = (state, days) => { state.retainedLogDays = [...new Set([...state.retainedLogDays, ...days])].sort(); };
+
+  function exportDue(state, today) {
+    if (!state.goals.length) return false;
+    return state.lastExportAt ? daysBetween(localDate(new Date(state.lastExportAt)), today) > EXPORT_DAYS
+      : daysBetween(state.firstGoalDate, today) >= EXPORT_DAYS;
+  }
+
+  // ---- Changes. Each one edits the state object it is given and throws if it is not allowed.
+  function loggingBlock(goal, date, today) { // null when an entry may be saved for this date
+    if (date < goal.startDate) return `Starts ${fmtDate(goal.startDate)}.`;
+    if (date > goal.endDate) return `Ended ${fmtDate(goal.endDate)}. To carry on, change the end date in Settings.`;
+    if (date > today || daysBetween(date, today) > BACKFILL_DAYS) return `Only today and the past ${BACKFILL_DAYS} days can be changed.`;
+    return null;
+  }
+  function saveEntry(state, goalId, date, value, today, now) {
+    const goal = findGoal(state, goalId), blocked = loggingBlock(goal, date, today);
+    if (blocked) throw new Error(blocked);
+    const old = entryOn(state, goalId, date);
+    if (value === null) state.entries = state.entries.filter(e => e !== old);
+    else if (old) Object.assign(old, { value, updatedAt: now });
+    else state.entries.push({ id: crypto.randomUUID(), goalId, date, value, loggedOn: today, updatedAt: now });
+  }
+  function setStep(state, goalId, stepId, completedDate, now) {
+    const goal = findGoal(state, goalId), step = goal.steps.find(s => s.id === stepId);
+    if (!step) throw new Error('That step no longer exists.');
+    if (completedDate && step.completedDate) return; // a double tap keeps the first date
+    Object.assign(step, { completedDate, updatedAt: now });
+    goal.updatedAt = now;
+  }
+  function saveGoal(state, input, today, now) { // input.id is set when editing
+    const old = input.id ? findGoal(state, input.id) : null;
+    if (!old && activeGoals(state).length >= MAX_ACTIVE) throw new Error(`You can have at most ${MAX_ACTIVE} active goals. Archive one first.`);
+    const type = old ? old.type : input.type;
+    const goal = { id: old ? old.id : crypto.randomUUID(), name: input.name, type, startDate: input.startDate, endDate: input.endDate, archived: old ? old.archived : false, updatedAt: now };
+    if (type === 'total' || type === 'level') Object.assign(goal, { target: input.target, unit: input.unit });
+    if (type === 'level') goal.startValue = input.startValue;
+    if (type === 'habit') goal.daysPerWeek = input.daysPerWeek;
+    if (type === 'milestone') {
+      const before = old ? old.steps : [];
+      goal.steps = input.steps.map(s => {
+        const was = before.find(b => b.id === s.id);
+        if (was && was.name === s.name && was.dueDate === s.dueDate) return was;
+        return { id: was ? was.id : crypto.randomUUID(), name: s.name, dueDate: s.dueDate, completedDate: was ? was.completedDate : null, updatedAt: now };
+      });
+      retain(state, logDays([], before.filter(b => !goal.steps.some(s => s.id === b.id))));
+    }
+    if (old) state.goals[state.goals.indexOf(old)] = goal; else state.goals.push(goal);
+    if (!state.firstGoalDate) state.firstGoalDate = today;
+  }
+  function setArchived(state, goalId, archived, now) {
+    if (!archived && activeGoals(state).length >= MAX_ACTIVE) throw new Error(`You can have at most ${MAX_ACTIVE} active goals. Archive one first.`);
+    Object.assign(findGoal(state, goalId), { archived, updatedAt: now });
+  }
+  function deleteGoal(state, goalId) {
+    const goal = findGoal(state, goalId);
+    retain(state, logDays(entriesFor(state, goal), goal.steps || []));
+    state.goals = state.goals.filter(g => g !== goal);
+    state.entries = state.entries.filter(e => e.goalId !== goalId);
+  }
+
+  // ---- Validation. The same rules guard forms, saves, loads and imports.
+  const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+  const isText = x => typeof x === 'string' && x.trim() !== '';
+  function goalProblems(g) { // each problem names the form field it belongs to
+    const out = [], add = (field, text, step) => out.push({ field, text, step });
+    if (!isText(g.name)) add('name', 'Enter a name.');
+    if (!TYPES.includes(g.type)) add('type', 'Choose how you will measure this.');
+    if (!isDate(g.startDate)) add('startDate', 'Enter a valid start date.');
+    if (!isDate(g.endDate)) add('endDate', 'Enter a valid end date.');
+    if (isDate(g.startDate) && isDate(g.endDate) && g.endDate < g.startDate) add('endDate', 'The end date must be on or after the start date.');
+    if (g.type === 'total' && !(Number.isFinite(g.target) && g.target > 0)) add('target', 'The target must be a number above zero.');
+    if (g.type === 'level') {
+      if (!Number.isFinite(g.startValue)) add('startValue', 'Enter a start value.');
+      if (!Number.isFinite(g.target)) add('target', 'Enter a target.');
+      if (Number.isFinite(g.target) && g.target === g.startValue) add('target', 'The target must be different from the start value.');
+    }
+    if ((g.type === 'total' || g.type === 'level') && typeof g.unit !== 'string') add('unit', 'The unit must be text.');
+    if (g.type === 'habit' && !(Number.isInteger(g.daysPerWeek) && g.daysPerWeek >= 1 && g.daysPerWeek <= 7)) add('daysPerWeek', 'Choose between 1 and 7 days per week.');
+    if (g.type === 'milestone') {
+      if (!Array.isArray(g.steps) || g.steps.length < 1 || g.steps.length > MAX_STEPS) add('steps', `Add between 1 and ${MAX_STEPS} steps.`);
+      else g.steps.forEach((s, i) => {
+        if (!isObj(s) || !isText(s.name)) add('stepName', `Step ${i + 1} needs a name.`, i);
+        else if (s.dueDate !== null && !isDate(s.dueDate)) add('stepDue', `Step ${i + 1} has an invalid due date.`, i);
+      });
+    }
+    return out;
+  }
+  const goalErrors = g => goalProblems(g).map(p => p.text);
+  function stateErrors(s) {
+    if (!isObj(s) || !('schemaVersion' in s)) return ['This is not a Goal Tracker file.'];
+    if (s.schemaVersion !== SCHEMA_VERSION) return [`Data version ${s.schemaVersion} is not supported by this version of the app (it uses version ${SCHEMA_VERSION}).`];
+    if (!Array.isArray(s.goals) || !Array.isArray(s.entries) || !Array.isArray(s.retainedLogDays)) return ['The goals or entries are missing.'];
+    const out = [], ids = new Set(), goals = new Map(), seen = new Set();
+    const identity = (x, what) => {
+      if (!isText(x.id)) out.push(`${what} has no ID.`);
+      else if (ids.has(x.id)) out.push(`${what} has a duplicate ID.`);
+      ids.add(x.id);
+      if (!isStamp(x.updatedAt)) out.push(`${what} has an invalid updated time.`);
+    };
+    if (s.firstGoalDate !== null && !isDate(s.firstGoalDate)) out.push('The first-use date is invalid.');
+    if (s.goals.length && s.firstGoalDate === null) out.push('The first-use date is missing.');
+    if (s.lastExportAt !== null && !isStamp(s.lastExportAt)) out.push('The last export time is invalid.');
+    if (!s.retainedLogDays.every(isDate)) out.push('The logged days are invalid.');
+    s.goals.forEach((g, i) => {
+      const what = `Goal ${i + 1}`;
+      if (!isObj(g)) return out.push(`${what} is invalid.`);
+      identity(g, what);
+      goals.set(g.id, g);
+      if (typeof g.archived !== 'boolean') out.push(`${what} has no archived setting.`);
+      const errs = goalErrors(g);
+      out.push(...errs.map(e => `${what}: ${e}`));
+      if (g.type === 'milestone' && !errs.length) g.steps.forEach((st, n) => {
+        identity(st, `${what}, step ${n + 1}`);
+        if (st.completedDate !== null && !isDate(st.completedDate)) out.push(`${what}, step ${n + 1} has an invalid completed date.`);
+      });
+    });
+    if (s.goals.filter(g => isObj(g) && g.archived === false).length > MAX_ACTIVE) out.push(`There are more than ${MAX_ACTIVE} active goals.`);
+    s.entries.forEach((e, i) => {
+      const what = `Entry ${i + 1}`;
+      if (!isObj(e)) return out.push(`${what} is invalid.`);
+      identity(e, what);
+      if (!isDate(e.date) || !isDate(e.loggedOn)) return out.push(`${what} has an invalid date.`);
+      const g = goals.get(e.goalId);
+      if (!g || g.type === 'milestone') return out.push(`${what} does not belong to a goal that takes entries.`);
+      const ok = g.type === 'habit' ? e.value === 0 || e.value === 1 : Number.isFinite(e.value) && (g.type === 'level' || e.value >= 0);
+      if (!ok) out.push(`${what} has an invalid value.`);
+      if (e.date < g.startDate || e.date > g.endDate) out.push(`“${g.name}” has an entry on ${fmtDate(e.date)}, which is outside its start and end dates.`);
+      const key = e.goalId + e.date;
+      if (seen.has(key)) out.push(`“${g.name}” has two entries for ${fmtDate(e.date)}.`);
+      seen.add(key);
+    });
+    return out;
+  }
+  function parseState(text) { // throws an Error with a .details list if anything is wrong
+    let data;
+    try { data = JSON.parse(text); } catch { throw new Error('This is not a valid JSON file.'); }
+    const details = stateErrors(data);
+    if (details.length) throw Object.assign(new Error('The data did not pass its checks.'), { details });
+    return data;
+  }
+
+  // ---- Storage. The only code that touches localStorage. To add sync later, replace this object
+  // with one that has the same async methods.
+  function createStorage(getBackend, key = 'goal-tracker') {
+    const reach = fn => { try { return fn(getBackend()); } catch (e) { throw new Error(`This device's storage is blocked or full (${e.name || 'error'}).`); } };
+    return {
+      async loadRaw() { return reach(b => b.getItem(key)); },
+      async load() {
+        const text = await this.loadRaw();
+        return text === null ? emptyState() : parseState(text);
+      },
+      async save(state) {
+        const details = stateErrors(state); // never write something that could not be loaded again
+        if (details.length) throw Object.assign(new Error('That change is not possible.'), { details });
+        const text = JSON.stringify(state);
+        reach(b => b.setItem(key, text));
+        if (await this.loadRaw() !== text) throw new Error('The data did not save correctly.');
+      }
+    };
+  }
+
+  return { MAX_ACTIVE, MAX_STEPS, BACKFILL_DAYS, TRIAL_DAYS, localDate, dayNum, addDays, daysBetween, isDate, weekStart, fmtDate,
+    emptyState, activeGoals, entriesFor, entryOn, elapsed, currentValue, expected, progress, habitWeek, habitMonday, status, trialCount, exportDue,
+    loggingBlock, saveEntry, setStep, saveGoal, setArchived, deleteGoal, goalProblems, goalErrors, stateErrors, parseState, createStorage };
+})();
+</script>
+
+<script>
+(() => {
+  'use strict';
+  const C = Core, $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const storage = C.createStorage(() => localStorage);
+  const TYPE_TEXT = {
+    total: ['Add up to a total', 'e.g. study for 60 hours'],
+    level: ['Move a number up or down', 'e.g. go from 20 press-ups to 50'],
+    habit: ['Do it regularly', 'e.g. walk 4 days a week'],
+    milestone: ['Tick off steps', 'e.g. book, revise for and sit an exam']
+  };
+
+  let state = null;       // last loaded copy; null if it could not be loaded
+  let view = 'today', editing = null, today = C.localDate(), day = today;
+  let changing = null;    // key of the saved number being changed on Today
+  const drafts = new Map(); // typed but unsaved numbers, so that saving one goal keeps the others
+
+  // ---- HTML with automatic escaping
+  const raw = s => ({ raw: s });
+  const str = v => Array.isArray(v) ? v.map(str).join('') : v === null || v === undefined || v === false ? '' : v.raw !== undefined ? v.raw
+    : String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+  const h = (parts, ...vals) => raw(parts.reduce((out, p, i) => out + p + (i < vals.length ? str(vals[i]) : ''), ''));
+  const svg = (body, box = 24) => raw(`<svg viewBox="0 0 ${box} ${box}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`);
+  const CHECK = svg('<path stroke-width="4" d="M4 13l5 5L20 6"/>'), CHEVRON = svg('<path d="M9 5l7 7-7 7"/>'), TICK = h`<span class="tick" aria-hidden="true">${CHECK}</span>`;
+  const STATUS_ICON = {
+    'Done': CHECK, 'Ahead': svg('<path fill="currentColor" d="M12 4l9 16H3z"/>'), 'Behind': svg('<path fill="currentColor" d="M12 20L3 4h18z"/>'),
+    'On pace': svg('<circle cx="12" cy="12" r="8" fill="currentColor"/>'), 'Not started': svg('<circle cx="12" cy="12" r="8" stroke-width="4"/>')
+  };
+
+  // ---- Words and numbers
+  const num = n => n.toLocaleString('en-GB', { maximumFractionDigits: 4 });
+  const rough = n => num(+n.toFixed(Math.abs(n) >= 100 ? 0 : Math.abs(n) >= 1 ? 1 : 2));
+  const unit = g => g.unit ? ' ' + g.unit : '';
+  const amount = (n, g) => num(n) + unit(g);
+  const plural = (n, w, many = w + 's') => `${n} ${n === 1 ? w : many}`;
+  const percent = p => `${Math.trunc(p * 100 + Math.sign(p) * 1e-7)}%`; // rounds towards zero: 99.9% is not shown as 100%
+  const weekday = (s, style = 'short') => new Date(C.dayNum(s) * 86400000).toLocaleDateString('en-GB', { weekday: style, timeZone: 'UTC' });
+  const longDay = s => `${weekday(s)} ${C.fmtDate(s)}`;
+  const daysLeft = g => {
+    if (today < g.startDate) return `Starts ${C.fmtDate(g.startDate)}`;
+    const n = C.daysBetween(today, g.endDate);
+    return n < 0 ? `Ended ${C.fmtDate(g.endDate)}` : n === 0 ? 'Last day' : `${plural(n, 'day')} left`;
+  };
+  const stepsDone = g => g.steps.filter(s => s.completedDate).length;
+  const statusClass = g => C.status(state, g, today).toLowerCase().replace(' ', '-');
+  const statusChip = g => { const s = C.status(state, g, today); return h`<span class="status">${STATUS_ICON[s]}${s}</span>`; };
+  const cardHead = g => h`<div class="split"><h2>${g.name}</h2>${statusChip(g)}</div>`;
+
+  // ---- Errors, messages and saving
+  const errorHtml = (title, e) => h`<div class="card error"><strong>${title}</strong>${e.details
+    ? h`<ul>${e.details.slice(0, 5).map(d => h`<li>${d}</li>`)}${e.details.length > 5 && h`<li>and ${e.details.length - 5} more</li>`}</ul>` : h`<p>${e.message}</p>`}</div>`;
+  function showError(title, e) { $('#error').innerHTML = errorHtml(title, e).raw; scrollTo(0, 0); }
+  const clearError = () => { $('#error').innerHTML = ''; };
+  let toastTimer;
+  function say(text) {
+    const el = $('#toast'); el.textContent = text; el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+  // Shows a yes/no sheet and resolves to true only if the confirm button is pressed.
+  function ask(body, yes, danger) {
+    const el = $('dialog');
+    el.innerHTML = h`${body}<div class="buttons"><button data-answer="no">Cancel</button><button data-answer="yes" class="${danger ? 'danger' : 'primary'}">${yes}</button></div>`.raw;
+    return new Promise(resolve => {
+      let answer = false;
+      el.onclick = e => { const b = e.target.closest('[data-answer]'); if (b) { answer = b.dataset.answer === 'yes'; el.close(); } };
+      el.onclose = () => resolve(answer);
+      el.showModal();
+    });
+  }
+  addEventListener('error', e => showError('Something went wrong.', e.error || e));
+  addEventListener('unhandledrejection', e => showError('Something went wrong.', e.reason || e));
+
+  let queue = Promise.resolve();
+  // Re-reads the stored data, applies one change and saves it. Resolves to true if it was saved.
+  function commit(change, onError = e => showError('Not saved. Nothing was changed.', e)) {
+    return queue = queue.then(async () => {
+      try {
+        const fresh = await storage.load();
+        change(fresh, new Date().toISOString());
+        await storage.save(fresh);
+        state = fresh; clearError();
+        return true;
+      } catch (e) { onError(e); return false; }
+    });
+  }
+  async function reload() {
+    try { state = await storage.load(); clearError(); }
+    catch (e) { state = null; showError('Your saved data could not be opened. Nothing has been changed.', e); }
+  }
+
+  // ---- Tracks: one visual per goal type, shared by Today and Progress
+  const clamp = p => Math.min(100, Math.max(0, p * 100));
+  function paceTrack(g) {
+    const p = clamp(C.progress(state, g)), began = today >= g.startDate;
+    return h`<div class="track" aria-hidden="true"><div class="rail"><div class="fill" data-grow="${g.id}" style="width:${p}%"></div></div>${began && h`<div class="notch" style="left:${Math.min(99, clamp(C.elapsed(g, today)))}%"></div>`}</div>`;
+  }
+  const stepTrack = g => h`<div class="segments" aria-hidden="true">${g.steps.map((s, i) => h`<i class="${i < stepsDone(g) ? 'on' : ''}"></i>`)}</div>`;
+  const LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  const weekCells = (g, monday, letters) => h`<div class="week" aria-hidden="true">${LETTERS.map((l, i) => {
+    const d = C.addDays(monday, i), e = C.entryOn(state, g.id, d), kind = d < g.startDate || d > g.endDate ? 'off' : !e ? '' : e.value ? 'yes' : 'no';
+    return h`<i class="cell ${kind} ${letters && d === today ? 'now' : ''}">${letters && l}</i>`;
+  })}</div>`;
+  const expectedNote = g => today >= g.startDate && h`<span><span class="key"></span>${rough(C.expected(g, today))} expected</span>`;
+  function track(g) {
+    if (g.type === 'habit') return h`${weekCells(g, C.habitMonday(g, today), true)}<p class="muted">${C.habitWeek(state, g, C.habitMonday(g, today)).done} of ${plural(g.daysPerWeek, 'day')} ${today > g.endDate ? 'in the final week' : 'this week'}</p>`;
+    if (g.type === 'milestone') return h`${stepTrack(g)}<p class="muted">${stepsDone(g)} of ${plural(g.steps.length, 'step')}</p>`;
+    const v = C.currentValue(state, g);
+    return h`${paceTrack(g)}<div class="split muted"><span>${g.type === 'total' ? `${num(v)} of ${amount(g.target, g)}` : `${v === null ? `Start ${num(g.startValue)}` : num(v)} → ${amount(g.target, g)}`}</span>${expectedNote(g)}</div>`;
+  }
+
+  // ---- Today
+  const openGoals = d => C.activeGoals(state).filter(g => g.type !== 'milestone' && !C.loggingBlock(g, d, today));
+  const loggedOn = d => openGoals(d).filter(g => C.entryOn(state, g.id, d)).length;
+  function dayStrip() {
+    if (!C.activeGoals(state).some(g => g.type !== 'milestone')) return '';
+    const days = Array.from({ length: C.BACKFILL_DAYS + 1 }, (_, i) => C.addDays(today, i - C.BACKFILL_DAYS));
+    return h`<div class="days" role="group" aria-label="Day to fill in">${days.map(d => {
+      const open = openGoals(d).length, n = loggedOn(d);
+      return h`<button data-action="day" data-k="day${d}" data-day="${d}" aria-pressed="${d === day}" aria-label="${d === today ? 'Today' : longDay(d)}, ${n} of ${open} logged"><span>${d === today ? 'Today' : weekday(d)}</span>${+d.slice(8)}<em>${Array.from({ length: open }, (_, i) => h`<i class="${i < n ? 'on' : ''}"></i>`)}</em></button>`;
+    })}</div>`;
+  }
+  function milestoneEntry(g) {
+    if (today < g.startDate) return h`<p class="muted msg">Starts ${C.fmtDate(g.startDate)}.</p>`;
+    const next = g.steps.find(s => !s.completedDate), last = g.steps.filter(s => s.completedDate).pop();
+    return h`${next && h`<button class="next" data-action="step" data-k="step${g.id}" data-goal="${g.id}" data-step="${next.id}" aria-label="Complete step: ${next.name}"><span class="circle"></span><span>${next.name}
+        <small>${next.dueDate ? h`${next.dueDate < today && h`<span class="bad">Overdue</span> · `}Due ${C.fmtDate(next.dueDate)}` : 'Tap to complete'}</small></span></button>`}
+      ${last && h`<div class="split undo"><p class="muted">${TICK}${last.name}, ${C.fmtDate(last.completedDate)}</p><button class="plain" data-action="undo" data-k="undo${g.id}" data-goal="${g.id}" data-step="${last.id}" aria-label="Undo ${last.name}">Undo</button></div>`}`;
+  }
+  function habitEntry(g, entry) {
+    const btn = (v, text) => h`<button data-action="habit" data-k="habit${v}${g.id}" data-goal="${g.id}" data-day="${day}" data-value="${v}" aria-pressed="${!!entry && entry.value === v}">${text}</button>`;
+    return h`<div class="choice2" role="group" aria-label="${g.name}, ${longDay(day)}">${btn(1, 'Done')}${btn(0, 'Not done')}</div>${entry && h`<p class="muted msg">Tap again to clear.</p>`}`;
+  }
+  function numberEntry(g, entry) {
+    const key = g.id + day, ids = h`data-goal="${g.id}" data-day="${day}"`;
+    if (entry && changing !== key && !drafts.has(key)) return h`<div class="split logged"><p>${TICK}<strong>${amount(entry.value, g)}</strong></p>
+      <button class="plain" data-action="change" data-k="change${key}" ${ids} aria-label="Change ${g.name}">Change</button></div>`;
+    const negative = g.type === 'level' && Math.min(g.startValue, g.target) < 0; // the iPhone decimal keypad has no minus key
+    const hint = g.type === 'level' ? 'New reading' : day === today ? "Today's total" : "That day's total";
+    return h`<form data-form="entry" ${ids} novalidate><div class="entry"><div class="field">
+        <input name="value" data-k="in${key}" type="number" step="any" inputmode="${negative ? 'text' : 'decimal'}" enterkeyhint="done" autocomplete="off" placeholder="${hint}" aria-label="${g.name}: ${hint}${g.unit && `, ${g.unit}`}" value="${drafts.has(key) ? drafts.get(key) : entry ? entry.value : ''}"><span class="muted" aria-hidden="true">${g.unit}</span></div>
+        <button class="primary" data-k="save${key}">Save</button></div><p class="bad" data-msg role="alert"></p>
+        ${entry && h`<div class="buttons"><button type="button" class="danger" data-action="clear" ${ids}>Remove entry</button><button type="button" data-action="keep" ${ids}>Cancel</button></div>`}</form>`;
+  }
+  function todayCard(g) {
+    const blocked = g.type !== 'milestone' && C.loggingBlock(g, day, today), entry = C.entryOn(state, g.id, day);
+    return h`<section class="card ${statusClass(g)}">${cardHead(g)}${track(g)}${g.type === 'milestone' ? milestoneEntry(g) : blocked ? h`<p class="muted msg">${blocked}</p>` : g.type === 'habit' ? habitEntry(g, entry) : numberEntry(g, entry)}</section>`;
+  }
+  const reminder = () => C.exportDue(state, today) && h`<div class="card notice" id="reminder"><div><strong>Time to back up</strong>
+    <p class="muted">${state.lastExportAt ? `Last export ${C.fmtDate(C.localDate(new Date(state.lastExportAt)))}` : 'You have not exported yet'}</p></div><button class="primary" data-action="export">Export</button></div>`;
+  const demo = (cls, fill, notch) => h`<div class="track ${cls}"><div class="rail"><div class="fill" style="width:${fill}%"></div></div><div class="notch" style="left:${notch}%"></div></div>`;
+  function todayView() {
+    if (!state.goals.length) return h`<div class="empty"><div class="art" aria-hidden="true">${demo('ahead', 72, 48)}${demo('on-pace', 50, 48)}${demo('behind', 24, 48)}</div>
+      <h1>What are you working towards?</h1><p>Track up to ${C.MAX_ACTIVE} goals and see whether you're on pace. Everything stays on this device.</p>
+      <button class="primary wide" data-action="new">Add your first goal</button></div>`;
+    const goals = C.activeGoals(state), open = openGoals(day).length, left = open - loggedOn(day), n = C.trialCount(state), past = day !== today;
+    return h`<header class="split top"><div><h1>${past ? weekday(day, 'long') : 'Today'}</h1><p class="muted">${C.fmtDate(day)}${open > 0 && ` · ${left ? `${left} to log` : 'All logged'}`}</p></div>
+        ${past && h`<button data-action="day" data-day="${today}">Back to today</button>`}</header>
+      ${dayStrip()}${reminder()}${goals.length ? goals.map(todayCard) : h`<p class="card">No active goals. Add or restore one in Settings.</p>`}
+      <div class="trial"><span class="muted" id="trial">Logged ${n} of first ${C.TRIAL_DAYS} days</span><div aria-hidden="true">${Array.from({ length: C.TRIAL_DAYS }, (_, i) => h`<i class="${i < n ? 'on' : ''}"></i>`)}</div></div>`;
+  }
+
+  // ---- Progress
+  function chart(g) {
+    const W = 340, H = 190, L = 46, R = 10, T = 22, B = 26;
+    const days = C.daysBetween(g.startDate, g.endDate) + 1, from = g.type === 'level' ? g.startValue : 0;
+    let sum = 0;
+    // Day 1 sits one step along the axis because time elapsed counts the start date itself.
+    const pts = C.entriesFor(state, g).map(e => ({ n: C.daysBetween(g.startDate, e.date) + 1, v: g.type === 'total' ? sum += e.value : e.value, date: e.date }));
+    const all = [from, g.target, ...pts.map(p => p.v)], lo = Math.min(...all), hi = Math.max(...all);
+    const x = n => L + n / days * (W - L - R), y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+    const at = (n, v) => `${x(n).toFixed(1)},${y(v).toFixed(1)}`, end = pts[pts.length - 1], nowX = x(C.elapsed(g, today) * days);
+    const tick = v => h`<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${Math.abs(v) < 10000 ? num(+v.toPrecision(4)) : v.toLocaleString('en-GB', { notation: 'compact' })}</text>`;
+    const label = `Actual against expected pace. Expected: ${amount(from, g)} to ${amount(g.target, g)} by ${C.fmtDate(g.endDate)}. ${end ? `Actual: ${amount(end.v, g)} on ${C.fmtDate(end.date)}.` : 'No entries yet.'}`;
+    return h`<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">${tick(from)}${tick(g.target)}
+      <text x="${L}" y="${H - 6}">${C.fmtDate(g.startDate)}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${C.fmtDate(g.endDate)}</text>
+      ${today >= g.startDate && today <= g.endDate && h`<line class="now-line" x1="${nowX}" x2="${nowX}" y1="${T - 6}" y2="${H - B}"/><text x="${Math.min(W - R - 16, Math.max(L + 16, nowX))}" y="11" text-anchor="middle">Today</text>`}
+      <line class="expected" x1="${x(0)}" y1="${y(from)}" x2="${x(days)}" y2="${y(g.target)}"/>
+      ${end && h`<polyline class="actual" points="${[at(0, from), ...pts.map(p => at(p.n, p.v))].join(' ')}"/>`}
+      ${pts.filter(p => pts.length <= 25 || p === end).map(p => h`<circle class="dot" cx="${x(p.n)}" cy="${y(p.v)}" r="${p === end ? 6 : 4}"><title>${C.fmtDate(p.date)}: ${amount(p.v, g)}</title></circle>`)}</svg>
+      <div class="legend"><span><svg viewBox="0 0 22 10" aria-hidden="true"><path class="actual" d="M2 5H20"/></svg>Actual</span><span><svg viewBox="0 0 22 10" aria-hidden="true"><path class="expected" d="M0 5H22"/></svg>Expected pace</span></div>`;
+  }
+  const hero = (big, rest) => h`<p class="hero">${big} <span>${rest}</span></p>`;
+  const stats = list => h`<dl class="stats">${list.map(([k, v]) => h`<div><dt>${k}</dt><dd>${v}</dd></div>`)}</dl>`;
+  function habitBody(g) {
+    const now = C.habitMonday(g, today), first = C.weekStart(g.startDate);
+    const row = (m, i) => {
+      const w = C.habitWeek(state, g, m);
+      return h`<li class="${i ? '' : 'this'}"><span>${i ? C.fmtDate(m) : today > g.endDate ? 'Final week' : 'This week'}</span>${weekCells(g, m)}<span>${w.logged ? `${w.done} of ${g.daysPerWeek}` : h`<span aria-hidden="true">–</span><span class="sr">No entries</span>`}</span></li>`;
+    };
+    return h`${hero(C.habitWeek(state, g, now).done, `of ${plural(g.daysPerWeek, 'day')} ${today > g.endDate ? 'in the final week' : 'this week'}`)}
+      <ul class="weeks"><li class="head muted" aria-hidden="true"><span>Week from</span><div class="week">${LETTERS.map(l => h`<i class="cell">${l}</i>`)}</div><span>Done</span></li>
+      ${Array.from({ length: 9 }, (_, i) => C.addDays(now, -7 * i)).filter(m => m >= first || m === now).map(row)}</ul>
+      <div class="legend"><span><i class="cell yes"></i>Done</span><span><i class="cell no"></i>Not done</span><span><i class="cell"></i>No entry</span></div>`;
+  }
+  const milestoneBody = g => h`${hero(stepsDone(g), `of ${plural(g.steps.length, 'step')}`)}${stepTrack(g)}
+    <ul class="steps">${g.steps.map(s => h`<li>${s.completedDate ? TICK : h`<span class="circle"></span>`}<div>${s.name}<small>${s.completedDate ? `Completed ${C.fmtDate(s.completedDate)}${s.dueDate ? ` · Due ${C.fmtDate(s.dueDate)}` : ''}`
+      : s.dueDate ? h`${s.dueDate < today && h`<span class="bad">Overdue</span> · `}Due ${C.fmtDate(s.dueDate)}` : 'No due date'}</small></div></li>`)}</ul>`;
+  function paceBody(g) {
+    const p = C.progress(state, g), v = C.currentValue(state, g), began = today >= g.startDate;
+    return h`${v === null ? hero(num(g.startValue), `${g.unit} at the start · target ${amount(g.target, g)}`) : hero(num(v), g.type === 'total' ? `of ${amount(g.target, g)}` : `${g.unit} · target ${amount(g.target, g)}`)}
+      ${paceTrack(g)}${stats([['Complete', percent(p)], ['Time elapsed', percent(C.elapsed(g, today))], [h`<span class="key"></span>Expected today`, began ? rough(C.expected(g, today)) + unit(g) : '–']])}${chart(g)}`;
+  }
+  const progressCard = g => h`<section class="card ${statusClass(g)}">${cardHead(g)}<p class="muted">${daysLeft(g)}</p>${g.type === 'habit' ? habitBody(g) : g.type === 'milestone' ? milestoneBody(g) : paceBody(g)}</section>`;
+  const progressView = () => { const goals = C.activeGoals(state); return h`<header class="split top"><h1>Progress</h1></header>${goals.length ? goals.map(progressCard) : h`<p class="card">No active goals yet. Your charts will appear here.</p>`}`; };
+
+  // ---- Settings
+  const counts = s => `${plural(C.activeGoals(s).length, 'active goal')}, ${s.goals.filter(g => g.archived).length} archived, ${plural(s.entries.length, 'entry', 'entries')}`;
+  function settingsView() {
+    const about = g => h`<small>${TYPE_TEXT[g.type][0]}<br>${C.fmtDate(g.startDate)} to ${C.fmtDate(g.endDate)}</small>`;
+    const active = state ? C.activeGoals(state) : [], archived = state ? state.goals.filter(g => g.archived) : [], full = active.length >= C.MAX_ACTIVE;
+    return h`<header class="split top"><h1>Settings</h1></header>${state && h`${reminder()}<h3>Goals</h3>
+      ${active.length > 0 && h`<div class="card rows">${active.map(g => h`<button class="rowbtn" data-action="edit" data-goal="${g.id}" aria-label="Edit ${g.name}"><span>${g.name}${about(g)}</span>${CHEVRON}</button>`)}</div>`}
+      <button class="primary wide" data-action="new" ${full && raw('disabled')}>Add a goal</button>
+      ${full && h`<p class="muted msg">${C.MAX_ACTIVE} active goals is the maximum. To add another, open a goal and archive it.</p>`}
+      ${archived.length > 0 && h`<h3>Archived</h3><div class="card rows">${archived.map(g => h`<div class="arch"><div><strong>${g.name}</strong>${about(g)}</div>
+        <div class="buttons"><button data-action="archive" data-goal="${g.id}" data-to="false" aria-label="Restore ${g.name}">Restore</button><button class="danger" data-action="delete" data-goal="${g.id}" aria-label="Delete ${g.name}">Delete</button></div></div>`)}</div>`}`}
+      <h3>Your data</h3><div class="card rows">
+        <button class="rowbtn" data-action="export"><span>Export to JSON<small>${!state ? 'Keeps a copy of the damaged data exactly as it is' : state.lastExportAt ? `Last export ${C.fmtDate(C.localDate(new Date(state.lastExportAt)))}` : 'Never exported'}</small></span>${svg('<path d="M12 4v11m-5-4l5 5 5-5M5 20h14"/>')}</button>
+        <button class="rowbtn" data-action="import"><span>Import from JSON<small>Replaces everything on this device</small></span>${svg('<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>')}</button></div>
+      <div id="data-note" role="alert"></div><input id="file" type="file" accept=".json,application/json" hidden>`;
+  }
+
+  // ---- Goal form
+  const TILE_ART = {
+    total: '<path d="M4 14H60" opacity=".3"/><path d="M4 14H38"/>', level: '<path d="M4 23L22 17 36 19 60 5"/>',
+    habit: '<path d="M5 14h.1M23 14h.1M59 14h.1" stroke-width="11"/><path d="M41 14h.1" stroke-width="11" opacity=".3"/>',
+    milestone: '<path d="M6 14l4 4 8-9M26 14l4 4 8-9"/><circle cx="53" cy="14" r="6" opacity=".4"/>'
+  };
+  const err = name => h`<span class="bad" data-err="${name}"></span>`;
+  // Browsers draw date pickers in their own language's order, so the date is repeated as DD/MM/YYYY underneath.
+  const dateField = (label, name, value) => h`<label>${label}<input name="${name}" type="date" value="${value}"><span class="echo">${value ? longDay(value) : 'No date chosen'}</span>${err(name)}</label>`;
+  const stepRow = (s = {}) => h`<div class="step" data-step="${s.id || ''}"><label>Step name<input name="stepName" maxlength="120" autocomplete="off" value="${s.name || ''}">${err('stepName')}</label>
+    <div class="foot">${dateField('Due date (optional)', 'stepDue', s.dueDate || '')}<button type="button" data-action="remove-step">Remove</button></div></div>`;
+  function formView() {
+    const g = editing || {}, only = t => !!editing && g.type === t, val = (t, k) => only(t) ? g[k] : '';
+    const section = (t, body) => h`<fieldset class="block" data-for="${t}" ${!only(t) && raw('hidden disabled')}>${body}</fieldset>`;
+    const input = (label, name, value, attrs) => h`<label>${label}<input name="${name}" autocomplete="off" value="${value}" ${raw(attrs)}>${err(name)}</label>`;
+    const number = 'type="number" step="any"', unitBox = t => input('Unit', 'unit', val(t, 'unit'), 'maxlength="20" placeholder="Optional"');
+    return h`<header class="split top"><h1>${editing ? 'Edit goal' : 'New goal'}</h1><button data-action="go" data-to="${state.goals.length ? editing ? 'settings' : 'today' : 'today'}">Cancel</button></header>
+      <div id="form-error" role="alert"></div><form data-form="goal" id="goal-form" novalidate>
+      <div class="block">${input('What is your goal?', 'name', g.name || '', 'maxlength="80" placeholder="Give it a short name"')}</div>
+      ${editing ? h`<p class="muted msg">Measured by: ${TYPE_TEXT[g.type][0].toLowerCase()}. This can't be changed after a goal is added.</p>`
+        : h`<fieldset class="block"><legend class="label">How will you measure this?</legend><div class="tiles">${Object.entries(TYPE_TEXT).map(([t, [title, eg]]) => h`<label class="tile"><input type="radio" name="type" value="${t}">
+          <svg viewBox="0 0 64 28" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${raw(TILE_ART[t])}</svg>${title}<small>${eg}</small></label>`)}</div>${err('type')}</fieldset>`}
+      ${section('total', h`<div class="pair">${input('Target', 'target', val('total', 'target'), number + ' min="0" inputmode="decimal"')}${unitBox('total')}</div>`)}
+      ${section('level', h`<div class="trio">${input('From', 'startValue', val('level', 'startValue'), number)}${input('To', 'target', val('level', 'target'), number)}${unitBox('level')}</div>`)}
+      ${section('habit', h`<legend class="label">Days per week, Monday to Sunday</legend><div class="seven">${[1, 2, 3, 4, 5, 6, 7].map(n => h`<label><input type="radio" name="daysPerWeek" value="${n}" ${g.daysPerWeek === n && raw('checked')}>${n}</label>`)}</div>${err('daysPerWeek')}`)}
+      ${section('milestone', h`<legend class="label">Steps, in order (up to ${C.MAX_STEPS})</legend><div id="steps">${only('milestone') ? g.steps.map(stepRow) : stepRow()}</div>${err('steps')}<button type="button" class="wide" data-action="add-step">Add a step</button>`)}
+      <div class="block pair" data-after ${!editing && raw('hidden')}>${dateField('Start date', 'startDate', g.startDate || today)}${dateField('End date', 'endDate', g.endDate || '')}</div></form>
+      ${editing && h`<h3>Finished with this goal?</h3><div class="buttons"><button data-action="archive" data-goal="${g.id}" data-to="true">Archive</button><button class="danger" data-action="delete" data-goal="${g.id}">Delete</button></div>`}
+      <div class="dock"><div><button class="primary" form="goal-form">Save goal</button></div></div>`;
+  }
+  function readGoalForm(form) {
+    const f = new FormData(form), type = editing ? editing.type : f.get('type'), text = k => (f.get(k) || '').trim();
+    const number = k => text(k) === '' ? NaN : Number(text(k));
+    return { id: editing && editing.id, type, name: text('name'), startDate: text('startDate'), endDate: text('endDate'),
+      target: number('target'), startValue: number('startValue'), unit: text('unit'), daysPerWeek: number('daysPerWeek'),
+      steps: $$('.step', form).map(el => ({ el, id: el.dataset.step || null, name: $('[name=stepName]', el).value.trim(), dueDate: $('[name=stepDue]', el).value || null, bad: $('[name=stepDue]', el).validity.badInput }))
+        .filter(s => s.id || s.name || s.dueDate || s.bad) }; // ignore rows left completely blank
+  }
+  // Puts each problem next to its field and moves to the first one.
+  function showProblems(form, input, problems) {
+    $$('[data-err]', form).forEach(e => { e.textContent = ''; }); $$('[aria-invalid]', form).forEach(e => e.removeAttribute('aria-invalid'));
+    const spots = problems.map(p => {
+      const scope = p.step !== undefined ? input.steps[p.step].el : form;
+      const spot = $$(`[data-err="${p.field}"]`, scope).find(e => !e.closest('[disabled]')), box = spot.parentNode, control = $(`[name="${p.field}"]`, box);
+      spot.textContent = p.text; if (control && control.type !== 'radio') control.setAttribute('aria-invalid', 'true');
+      return { spot, control };
+    }).sort((a, b) => a.spot.compareDocumentPosition(b.spot) & 4 ? -1 : 1);
+    if (!spots.length) return false;
+    if (spots[0].control) spots[0].control.focus({ preventScroll: true });
+    spots[0].spot.scrollIntoView({ block: 'center' });
+    return true;
+  }
+
+  // ---- Rendering and events
+  const calm = matchMedia('(prefers-reduced-motion: reduce)'), widths = new Map();
+  function render() {
+    const focus = document.activeElement && document.activeElement.dataset.k;
+    if (!state && view !== 'settings') $('#view').innerHTML = '<p class="card">Go to Settings to keep a copy of the data or import a backup.</p>';
+    else $('#view').innerHTML = { today: todayView, progress: progressView, settings: settingsView, form: formView }[view]().raw;
+    $('nav').hidden = view === 'form';
+    $$('nav button').forEach(b => { if (b.dataset.to === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    $$('[data-grow]').forEach(el => { // bars move from their last width, so a saved entry is seen to count
+      const was = widths.get(el.dataset.grow), now = el.style.width; widths.set(el.dataset.grow, now);
+      if (was && was !== now && !calm.matches) el.animate([{ width: was }, { width: now }], { duration: 500, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    });
+    const strip = $('.days'), chosen = $('.days [aria-pressed=true]');
+    if (strip) strip.scrollLeft = chosen.offsetLeft - strip.offsetLeft;
+    const back = focus && $$('[data-k]').find(el => el.dataset.k === focus);
+    if (back) back.focus({ preventScroll: true });
+  }
+  function go(to) {
+    view = to; editing = null; changing = null; if (state) clearError();
+    $('#toast').classList.remove('show'); render(); scrollTo(0, 0);
+    if (!calm.matches) $('#view').animate([{ opacity: 0 }, { opacity: 1 }], 160);
+  }
+  function refreshDate() { const now = C.localDate(); if (now !== today) { if (day === today || C.daysBetween(day, now) > C.BACKFILL_DAYS) day = now; today = now; } }
+
+  async function exportData() {
+    try {
+      const now = new Date().toISOString();
+      let text;
+      if (state) text = JSON.stringify({ ...await storage.load(), lastExportAt: now }, null, 2);
+      else { text = await storage.loadRaw(); if (text === null) throw new Error('There is nothing to export.'); }
+      const file = new File([text], `goal-tracker-backup-${C.localDate()}.json`, { type: 'application/json' });
+      // Downloads are unreliable in an iPhone home-screen app, so use its share sheet ("Save to Files").
+      if (navigator.standalone && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; throw e; }
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      }
+      if (state && !await commit(s => { s.lastExportAt = now; })) return;
+      render(); say('Exported. Check the file has saved');
+    } catch (e) { showError('The export failed.', e); }
+  }
+  async function importData(file) {
+    const note = $('#data-note'); note.innerHTML = '';
+    let data;
+    try { data = C.parseState(await file.text()); }
+    catch (e) { note.innerHTML = errorHtml('Import failed. Nothing was changed.', e).raw; return note.scrollIntoView({ block: 'center' }); }
+    finally { $('#file').value = ''; } // so the same file can be chosen again
+    const yes = await ask(h`<h2>Replace your data?</h2><p><strong>${file.name}</strong> contains ${counts(data)}${data.lastExportAt && `, exported ${C.fmtDate(C.localDate(new Date(data.lastExportAt)))}`}.</p>
+      <ul>${data.goals.map(g => h`<li>${g.name}${g.archived && ' (archived)'}</li>`)}</ul>
+      <p class="muted">This replaces what is on this device now: ${state ? counts(state) : 'data that could not be opened'}. It can't be undone.</p>`, 'Replace my data');
+    if (!yes) return;
+    try {
+      await queue;
+      await storage.save(data);
+      state = await storage.load(); drafts.clear(); clearError(); render(); say('Import complete');
+    } catch (e) { showError('Import failed. Nothing was changed.', e); }
+  }
+
+  const actions = {
+    go: d => go(d.to),
+    day: d => { day = d.day; changing = null; render(); },
+    new: () => go('form'),
+    edit: d => { go('form'); editing = state.goals.find(g => g.id === d.goal); render(); },
+    change: d => { changing = d.goal + d.day; render(); const el = $(`[data-form][data-goal="${CSS.escape(d.goal)}"] input`); el.focus(); el.select(); },
+    keep: d => { changing = null; drafts.delete(d.goal + d.day); render(); },
+    async clear(d) {
+      if (await commit((s, now) => C.saveEntry(s, d.goal, d.day, null, C.localDate(), now))) { changing = null; drafts.delete(d.goal + d.day); say('Entry removed'); }
+      render();
+    },
+    async habit(d) {
+      const value = Number(d.value); let cleared;
+      if (await commit((s, now) => { const e = C.entryOn(s, d.goal, d.day); cleared = !!e && e.value === value; C.saveEntry(s, d.goal, d.day, cleared ? null : value, C.localDate(), now); })) say(cleared ? 'Cleared' : 'Saved');
+      render();
+    },
+    async step(d) { if (await commit((s, now) => C.setStep(s, d.goal, d.step, C.localDate(), now))) say('Step completed'); render(); },
+    async undo(d) { if (await commit((s, now) => C.setStep(s, d.goal, d.step, null, now))) say('Step undone'); render(); },
+    async archive(d) {
+      const archive = d.to === 'true';
+      if (await commit((s, now) => C.setArchived(s, d.goal, archive, now))) { go('settings'); say(archive ? 'Goal archived' : 'Goal restored'); }
+    },
+    async delete(d) {
+      const g = state.goals.find(g => g.id === d.goal);
+      if (await ask(h`<h2>Delete “${g.name}”?</h2><p>This also deletes everything logged against it. It can't be undone.</p>`, 'Delete goal', true)
+        && await commit(s => C.deleteGoal(s, d.goal))) { go('settings'); say('Goal deleted'); }
+    },
+    export: exportData,
+    import: () => $('#file').click(),
+    'add-step'() {
+      if ($$('.step').length < C.MAX_STEPS) { $('#steps').insertAdjacentHTML('beforeend', stepRow().raw); $$('[name=stepName]').pop().focus(); }
+      $('[data-action=add-step]').disabled = $$('.step').length >= C.MAX_STEPS;
+    },
+    'remove-step': (d, el) => { el.closest('.step').remove(); $('[data-action=add-step]').disabled = false; }
+  };
+  document.addEventListener('click', e => { const el = e.target.closest('[data-action]'); if (el) actions[el.dataset.action](el.dataset, el); });
+  document.addEventListener('input', e => {
+    const form = e.target.closest('[data-form=entry]');
+    if (form) { drafts.set(form.dataset.goal + form.dataset.day, e.target.value); $('[data-msg]', form).textContent = ''; }
+    // An error disappears as soon as its field is changed.
+    const box = e.target.closest('label, fieldset'), spot = e.target.name && $(`[data-err="${e.target.name}"]`, e.target.type === 'radio' ? e.target.closest('fieldset') : box || document);
+    if (spot) { spot.textContent = ''; e.target.removeAttribute('aria-invalid'); }
+  });
+  document.addEventListener('change', e => {
+    if (e.target.name === 'type') { $$('[data-for]').forEach(f => { f.hidden = f.disabled = f.dataset.for !== e.target.value; }); $('[data-after]').hidden = false; }
+    if (e.target.type === 'date') $('.echo', e.target.parentNode).textContent = C.isDate(e.target.value) ? longDay(e.target.value) : 'No date chosen';
+    if (e.target.id === 'file' && e.target.files[0]) importData(e.target.files[0]);
+  });
+  document.addEventListener('submit', async e => {
+    e.preventDefault();
+    const form = e.target;
+    if (form.dataset.form === 'entry') {
+      const { goal: id, day: date } = form.dataset, input = form.elements.value, text = input.value.trim(), msg = $('[data-msg]', form);
+      if (input.validity.badInput || text === '') { msg.textContent = 'Enter a number.'; return input.focus(); }
+      if (state.goals.find(g => g.id === id).type === 'total' && Number(text) < 0) { msg.textContent = 'Enter zero or more.'; return input.focus(); }
+      const typing = document.activeElement === input;
+      input.blur();
+      const saved = await commit((s, now) => C.saveEntry(s, id, date, Number(text), C.localDate(), now));
+      if (saved) { drafts.delete(id + date); changing = null; say('Saved'); }
+      render();
+      const next = saved && typing && $$('[data-form=entry] input').find(el => el.value === ''); // keep the keyboard up for the next goal
+      if (next) next.focus();
+    } else {
+      const input = readGoalForm(form), problems = C.goalProblems(input);
+      input.steps.forEach((s, i) => s.bad && problems.push({ field: 'stepDue', step: i, text: 'This date is incomplete.' }));
+      if (!editing && !input.type) problems.splice(0, problems.length, ...problems.filter(p => p.field === 'name' || p.field === 'type'));
+      if (showProblems(form, input, problems)) return;
+      const fail = er => { $('#form-error').innerHTML = errorHtml('Not saved yet', er).raw; scrollTo(0, 0); };
+      if (await commit((s, now) => C.saveGoal(s, input, C.localDate(), now), fail)) { refreshDate(); go(editing ? 'settings' : 'today'); say('Goal saved'); }
+    }
+  });
+  // Coming back to the app: pick up a new day, or changes made in another tab. Leave an open form alone.
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden || view === 'form') return;
+    refreshDate(); await queue; await reload(); render();
+  });
+
+  reload().then(render);
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline use is not available:', e));
+})();
+</script>
+</body>
+</html>
